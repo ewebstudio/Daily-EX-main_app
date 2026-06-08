@@ -1,0 +1,6 @@
+{
+  "name": "DET",
+  "description": "Premium multi-language daily expense tracker with local Room SQLite storage, PDF/Excel visual reporting, budget management, PIN/Fingerprint secure lock, and smart offline Google Sheets auto-syncing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
