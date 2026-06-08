@@ -1,0 +1,162 @@
+package com.example.ui.export
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.example.data.Expense
+import java.io.File
+import java.io.FileOutputStream
+
+object ReportExporter {
+
+    fun exportToPdf(context: Context, expenses: List<Expense>, reportTitle: String): File? {
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 Size: 595 x 842 points
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas: Canvas = page.canvas
+
+        // Paints
+        val paintTitle = Paint().apply {
+            color = Color.rgb(46, 125, 50) // Forest Green
+            textSize = 20f
+            isFakeBoldText = true
+        }
+
+        val paintSubtitle = Paint().apply {
+            color = Color.DKGRAY
+            textSize = 12f
+        }
+
+        val paintHeader = Paint().apply {
+            color = Color.BLACK
+            textSize = 10f
+            isFakeBoldText = true
+        }
+
+        val paintText = Paint().apply {
+            color = Color.BLACK
+            textSize = 8f
+        }
+
+        val paintFooter = Paint().apply {
+            color = Color.rgb(100, 100, 100)
+            textSize = 9f
+        }
+
+        val linePaint = Paint().apply {
+            color = Color.LTGRAY
+            strokeWidth = 1f
+        }
+
+        // --- Draw Header ---
+        canvas.drawText("Daily Expense Tracker", 40f, 50f, paintTitle)
+        canvas.drawText(reportTitle, 40f, 70f, paintSubtitle)
+        canvas.drawText("Total Transactions: ${expenses.size}", 40f, 90f, paintSubtitle)
+        val grandTotal = expenses.sumOf { it.amount }
+        canvas.drawText("Grand Total: ₹${String.format("%.2f", grandTotal)}", 40f, 105f, paintSubtitle)
+
+        canvas.drawLine(40f, 120f, 555f, 120f, linePaint)
+
+        // --- Draw Table Header ---
+        var yPos = 140f
+        canvas.drawText("Date", 45f, yPos, paintHeader)
+        canvas.drawText("Category", 120f, yPos, paintHeader)
+        canvas.drawText("Paid To", 220f, yPos, paintHeader)
+        canvas.drawText("Method", 350f, yPos, paintHeader)
+        canvas.drawText("Amount (₹)", 470f, yPos, paintHeader)
+
+        yPos += 10f
+        canvas.drawLine(40f, yPos, 555f, yPos, linePaint)
+        yPos += 20f
+
+        // --- Draw Rows ---
+        expenses.take(25).forEach { expense -> // Limit to first page for safety
+            if (yPos < 750f) {
+                canvas.drawText(expense.date, 45f, yPos, paintText)
+                canvas.drawText(expense.category, 120f, yPos, paintText)
+                canvas.drawText(
+                    if (expense.paidTo.length > 20) expense.paidTo.take(17) + "..." else expense.paidTo,
+                    220f,
+                    yPos,
+                    paintText
+                )
+                canvas.drawText(expense.paymentMethod, 350f, yPos, paintText)
+                canvas.drawText("₹${String.format("%.2f", expense.amount)}", 470f, yPos, paintText)
+
+                yPos += 22f
+                canvas.drawLine(40f, yPos - 12f, 555f, yPos - 12f, linePaint)
+            }
+        }
+
+        // Footer credit line (Mandated to print "Developed by Kiran Sabale (E Web Studio)")
+        canvas.drawLine(40f, 780f, 555f, 780f, linePaint)
+        canvas.drawText("Developed by Kiran Sabale (E Web Studio)", 40f, 800f, paintFooter)
+        canvas.drawText("Page 1 of 1", 490f, 800f, paintFooter)
+
+        pdfDocument.finishPage(page)
+
+        // Write to local cache
+        val file = File(context.cacheDir, "Expense_Report_${System.currentTimeMillis()}.pdf")
+        return try {
+            pdfDocument.writeTo(FileOutputStream(file))
+            pdfDocument.close()
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            pdfDocument.close()
+            null
+        }
+    }
+
+    fun exportToExcel(context: Context, expenses: List<Expense>): File? {
+        val csvHeader = "ID,Date,Time,Category,Description,Paid To,Amount,Payment Method,Notes,Synced,PartitionSheet\n"
+        val csvRows = StringBuilder(csvHeader)
+
+        expenses.forEach { expense ->
+            val safeDesc = expense.description.replace(",", ";").replace("\n", " ")
+            val safePaidTo = expense.paidTo.replace(",", ";")
+            val safeNotes = expense.notes.replace(",", ";").replace("\n", " ")
+            val row = "${expense.id},${expense.date},${expense.time},${expense.category},\"$safeDesc\",\"$safePaidTo\",${expense.amount},${expense.paymentMethod},\"$safeNotes\",${expense.synced},\"${expense.sheetName}\"\n"
+            csvRows.append(row)
+        }
+
+        // Developed by subtitle line at CSV bottom
+        csvRows.append("\n\nReport Generated by Daily Expense Tracker\n")
+        csvRows.append("\"Developed by Kiran Sabale (E Web Studio)\"\n")
+
+        val file = File(context.cacheDir, "Expense_Report_Excel_${System.currentTimeMillis()}.csv")
+        return try {
+            val os = FileOutputStream(file)
+            os.write(csvRows.toString().toByteArray())
+            os.close()
+            file
+        } catch (e: java.lang.Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun shareFile(context: Context, file: File, mimeType: String) {
+        try {
+            val authority = "${context.packageName}.fileprovider"
+            val uri: Uri = FileProvider.getUriForFile(context, authority, file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Daily Expense Tracker Report")
+                putExtra(Intent.EXTRA_TEXT, "Sending generated financial report. Developed by Kiran Sabale (E Web Studio).")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Report via"))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Error sharing report: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
